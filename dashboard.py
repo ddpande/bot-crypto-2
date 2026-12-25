@@ -62,16 +62,16 @@ def snapshot(folder, mode):
     return out
 
 
-def allowed(header, host, port):
-    """Terima alamat IP, localhost, nama komputer, nama Tailscale (*.ts.net), atau nilai --host. Domain lain ditolak agar situs web tidak bisa membaca data ini."""
+def allowed(header, host):
+    """Terima alamat IP, nama pendek tanpa titik (localhost, nama MagicDNS), nama Tailscale *.ts.net, atau nilai --host.
+    Domain internet lain ditolak agar situs web tidak bisa membaca data ini. Port tidak diperiksa: `tailscale serve` tidak menyertakannya."""
     try:
-        u = urlsplit("//" + (header or ""))
-        name, p = (u.hostname or "").lower(), u.port or 80
+        name = (urlsplit("//" + (header or "")).hostname or "").lower().rstrip(".")
     except ValueError:
         return False
-    if p != port:
+    if not name:
         return False
-    if name in ("localhost", host.lower(), socket.gethostname().lower()) or name.endswith(".ts.net"):
+    if "." not in name or name.endswith(".ts.net") or name == host.lower().rstrip("."):
         return True
     try:
         ipaddress.ip_address(name)
@@ -96,11 +96,11 @@ def tailscale_ip():
     return ip if ip and ipaddress.ip_address(ip) in ipaddress.ip_network("100.64.0.0/10") else None
 
 
-def handler(folder, mode, port, host="127.0.0.1"):
+def handler(folder, mode, host="127.0.0.1"):
     class H(BaseHTTPRequestHandler):
         def do_GET(self):
-            if not allowed(self.headers.get("Host"), host, port):
-                return self.reply(403, "text/plain", b"ditolak")
+            if not allowed(self.headers.get("Host"), host):
+                return self.reply(403, "text/plain", "Ditolak: buka dashboard lewat alamat IP, nama Tailscale, atau nama yang diberikan di --host.".encode())
             path = self.path.split("?")[0]
             if path == "/":
                 return self.reply(200, "text/html; charset=utf-8", (HERE / "dashboard.html").read_bytes())
@@ -135,7 +135,7 @@ if __name__ == "__main__":
     a = a.parse_args()
     ThreadingHTTPServer.allow_reuse_address = False  # di Windows, True membuat dua dashboard bisa berebut port yang sama
     try:
-        srv = ThreadingHTTPServer((a.host, a.port), handler(a.folder, a.mode, a.port, a.host))
+        srv = ThreadingHTTPServer((a.host, a.port), handler(a.folder, a.mode, a.host))
     except (OSError, OverflowError) as e:
         sys.exit(f"Tidak bisa memakai {a.host}:{a.port} ({e}). Coba --port atau --host lain.")
     local = a.host in ("127.0.0.1", "localhost")

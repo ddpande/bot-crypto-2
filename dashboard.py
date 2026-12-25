@@ -63,7 +63,7 @@ def snapshot(folder, mode):
 
 
 def allowed(header, host, port):
-    """Terima alamat IP, localhost, nama komputer, atau nilai --host. Domain lain ditolak agar situs web tidak bisa membaca data ini."""
+    """Terima alamat IP, localhost, nama komputer, nama Tailscale (*.ts.net), atau nilai --host. Domain lain ditolak agar situs web tidak bisa membaca data ini."""
     try:
         u = urlsplit("//" + (header or ""))
         name, p = (u.hostname or "").lower(), u.port or 80
@@ -71,7 +71,7 @@ def allowed(header, host, port):
         return False
     if p != port:
         return False
-    if name in ("localhost", host.lower(), socket.gethostname().lower()):
+    if name in ("localhost", host.lower(), socket.gethostname().lower()) or name.endswith(".ts.net"):
         return True
     try:
         ipaddress.ip_address(name)
@@ -80,13 +80,20 @@ def allowed(header, host, port):
         return False
 
 
-def lan_ip():
+def local_ip(target):
+    """Alamat komputer ini pada jaringan menuju `target`. UDP connect tidak mengirim apa pun."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         try:
-            s.connect(("192.0.2.1", 9))  # UDP: tidak mengirim apa pun, hanya mencari alamat komputer ini
+            s.connect((target, 9))
             return s.getsockname()[0]
         except OSError:
             return None
+
+
+def tailscale_ip():
+    """Alamat Tailscale komputer ini (rentang 100.64.0.0/10), bila aktif."""
+    ip = local_ip("100.100.100.100")
+    return ip if ip and ipaddress.ip_address(ip) in ipaddress.ip_network("100.64.0.0/10") else None
 
 
 def handler(folder, mode, port, host="127.0.0.1"):
@@ -134,8 +141,10 @@ if __name__ == "__main__":
     local = a.host in ("127.0.0.1", "localhost")
     print(f"Dashboard: http://{'localhost' if local or a.host == '0.0.0.0' else a.host}:{a.port}  (Ctrl+C untuk berhenti)", flush=True)
     if not local:
-        if a.host == "0.0.0.0" and (ip := lan_ip()):
+        if a.host == "0.0.0.0" and (ip := local_ip("192.0.2.1")):
             print(f"Dari perangkat lain di jaringan yang sama: http://{ip}:{a.port}", flush=True)
+        if a.host == "0.0.0.0" and (ts := tailscale_ip()):
+            print(f"Lewat Tailscale: http://{ts}:{a.port}", flush=True)
         print("PERINGATAN: siapa pun di jaringan ini bisa melihat dashboard, tanpa kata sandi. Jangan teruskan port ini ke internet.", flush=True)
     try:
         srv.serve_forever()

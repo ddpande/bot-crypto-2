@@ -43,6 +43,7 @@ Semua catatan ada di folder `bot_state/`.
 Jalankan `python dashboard.py` di terminal lain, lalu buka http://localhost:8765. Halaman memperbarui diri tiap 10 detik.
 Dashboard hanya membaca catatan bot. Bawaannya hanya bisa dibuka dari komputer ini.
 - Ganti port: `python dashboard.py --port 9000`
+- Lewat Tailscale: `python dashboard.py --host 0.0.0.0`, lalu buka `http://<IP Tailscale>:8765`. Memakai `--host <IP Tailscale>` membatasi akses hanya ke perangkat Tailscale Anda.
 - Buka dari ponsel atau komputer lain di jaringan yang sama: `python dashboard.py --host 0.0.0.0`, lalu buka alamat yang ditampilkan. Tidak ada kata sandi, jadi pakai hanya di jaringan yang Anda percaya dan jangan teruskan port-nya ke internet.
 
  Untuk testnet: `python dashboard.py --mode testnet`.

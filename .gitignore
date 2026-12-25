@@ -1,0 +1,6 @@
+.env
+bot_state/
+__pycache__/
+data/
+.pytest_cache/
+*.tmp

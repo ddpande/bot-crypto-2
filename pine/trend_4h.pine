@@ -1,0 +1,68 @@
+//@version=6
+// Trend 4h (acuan). Pasang di chart 4 jam, simbol perpetual Binance, mis. BINANCE:BTCUSDT.P
+// Komisi 0,07% per sisi = fee taker 0,05% + slippage 0,02%. Funding tidak dihitung TradingView.
+strategy("Trend 4h (acuan)", overlay = true, initial_capital = 1000, pyramiding = 0,
+     commission_type = strategy.commission.percent, commission_value = 0.07,
+     margin_long = 33, margin_short = 33, calc_on_every_tick = false, process_orders_on_close = false)
+
+fastLen = input.int(50, "EMA cepat", minval = 1)
+slowLen = input.int(200, "EMA lambat", minval = 2)
+adxMin  = input.float(20, "ADX minimum")
+stopAtr = input.float(3.0, "Trailing stop (x ATR)", minval = 0.1, step = 0.1)
+riskPct = input.float(1.0, "Risiko per trade (% modal)", minval = 0.1, step = 0.1)
+maxLev  = input.float(3.0, "Leverage maksimum", minval = 0.1, maxval = 3.0)
+startT  = input.time(timestamp("2024-01-01T00:00:00Z"), "Mulai backtest")
+
+if barstate.isfirst and timeframe.in_seconds() != 4 * 3600
+    runtime.error("Pakai timeframe 4 jam untuk strategi ini.")
+
+emaF = ta.ema(close, fastLen)
+emaS = ta.ema(close, slowLen)
+atr  = ta.atr(14)
+[_, _, adx] = ta.dmi(14, 14)
+
+condL = emaF > emaS and close > emaF and adx > adxMin
+condS = emaF < emaS and close < emaF and adx > adxMin
+ready = time >= startT and barstate.isconfirmed and not na(emaS) and not na(adx)
+// Hanya saat kondisi baru menjadi benar, bukan tren yang sudah berjalan
+sigL = ready and condL and not condL[1]
+sigS = ready and condS and not condS[1]
+
+dist = stopAtr * atr
+qty  = math.min(strategy.equity * riskPct / 100 / dist, strategy.equity * maxLev / close)
+pos  = strategy.position_size
+
+// --- Trailing stop: dihitung saat candle tutup, berlaku mulai candle berikutnya ---
+var float best = na
+var float stopPx = na
+if pos > 0
+    isNew = pos[1] <= 0
+    best := isNew ? high : math.max(best, high)
+    stopPx := math.max(isNew ? strategy.position_avg_price - stopAtr * atr[1] : stopPx, best - dist)
+    strategy.exit("Stop long", "Long", stop = stopPx)
+else if pos < 0
+    isNew = pos[1] >= 0
+    best := isNew ? low : math.min(best, low)
+    stopPx := math.min(isNew ? strategy.position_avg_price + stopAtr * atr[1] : stopPx, best + dist)
+    strategy.exit("Stop short", "Short", stop = stopPx)
+else
+    best := na
+    stopPx := na
+
+// --- Masuk di pembukaan candle berikutnya; stop awal langsung aktif sejak posisi terbuka ---
+if sigL and pos <= 0
+    strategy.entry("Long", strategy.long, qty = qty, alert_message = "LONG {{ticker}}")
+    strategy.exit("Stop long", "Long", loss = dist / syminfo.mintick)
+else if sigS and pos >= 0
+    strategy.entry("Short", strategy.short, qty = qty, alert_message = "SHORT {{ticker}}")
+    strategy.exit("Stop short", "Short", loss = dist / syminfo.mintick)
+else if pos > 0 and emaF < emaS
+    strategy.close("Long", comment = "EMA berbalik")
+else if pos < 0 and emaF > emaS
+    strategy.close("Short", comment = "EMA berbalik")
+
+plot(emaF, "EMA cepat", color.blue)
+plot(emaS, "EMA lambat", color.orange, 2)
+plot(stopPx, "Trailing stop", color.red, style = plot.style_linebr)
+plotshape(sigL and pos <= 0, "Sinyal long", shape.triangleup, location.belowbar, color.green, size = size.small)
+plotshape(sigS and pos >= 0, "Sinyal short", shape.triangledown, location.abovebar, color.red, size = size.small)

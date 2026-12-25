@@ -1,11 +1,16 @@
 """Dashboard bot. Jalankan: python dashboard.py  lalu buka http://localhost:8765
-Hanya membaca catatan bot, tidak bisa membuka atau menutup posisi, dan hanya bisa diakses dari komputer ini."""
+Hanya membaca catatan bot, tidak bisa membuka atau menutup posisi. Bawaannya hanya bisa diakses dari komputer ini;
+python dashboard.py --host 0.0.0.0 --port 8765 membukanya untuk perangkat lain di jaringan yang sama, tanpa kata sandi."""
 import argparse
 import csv
+import ipaddress
 import json
+import socket
+import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 from bot import DIR, NAMES
 from bot_core import EMA5M, TREND, equity
 
@@ -57,10 +62,37 @@ def snapshot(folder, mode):
     return out
 
 
-def handler(folder, mode, port):
+def allowed(header, host, port):
+    """Terima alamat IP, localhost, nama komputer, atau nilai --host. Domain lain ditolak agar situs web tidak bisa membaca data ini."""
+    try:
+        u = urlsplit("//" + (header or ""))
+        name, p = (u.hostname or "").lower(), u.port or 80
+    except ValueError:
+        return False
+    if p != port:
+        return False
+    if name in ("localhost", host.lower(), socket.gethostname().lower()):
+        return True
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return False
+
+
+def lan_ip():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))  # UDP: tidak mengirim apa pun, hanya mencari alamat komputer ini
+            return s.getsockname()[0]
+        except OSError:
+            return None
+
+
+def handler(folder, mode, port, host="127.0.0.1"):
     class H(BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.headers.get("Host") not in (f"localhost:{port}", f"127.0.0.1:{port}"):  # tolak akses lewat nama domain lain
+            if not allowed(self.headers.get("Host"), host, port):
                 return self.reply(403, "text/plain", b"ditolak")
             path = self.path.split("?")[0]
             if path == "/":
@@ -90,11 +122,21 @@ def handler(folder, mode, port):
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__)
     a.add_argument("--mode", choices=["paper", "testnet"], default="paper")
-    a.add_argument("--port", type=int, default=8765)
+    a.add_argument("--host", default="127.0.0.1", help="alamat yang dipakai; 0.0.0.0 = bisa dibuka dari perangkat lain di jaringan (default: 127.0.0.1)")
+    a.add_argument("--port", type=int, default=8765, help="default: 8765")
     a.add_argument("--folder", type=Path, default=DIR)
     a = a.parse_args()
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(a.folder, a.mode, a.port))
-    print(f"Dashboard: http://localhost:{a.port}  (Ctrl+C untuk berhenti)", flush=True)
+    ThreadingHTTPServer.allow_reuse_address = False  # di Windows, True membuat dua dashboard bisa berebut port yang sama
+    try:
+        srv = ThreadingHTTPServer((a.host, a.port), handler(a.folder, a.mode, a.port, a.host))
+    except (OSError, OverflowError) as e:
+        sys.exit(f"Tidak bisa memakai {a.host}:{a.port} ({e}). Coba --port atau --host lain.")
+    local = a.host in ("127.0.0.1", "localhost")
+    print(f"Dashboard: http://{'localhost' if local or a.host == '0.0.0.0' else a.host}:{a.port}  (Ctrl+C untuk berhenti)", flush=True)
+    if not local:
+        if a.host == "0.0.0.0" and (ip := lan_ip()):
+            print(f"Dari perangkat lain di jaringan yang sama: http://{ip}:{a.port}", flush=True)
+        print("PERINGATAN: siapa pun di jaringan ini bisa melihat dashboard, tanpa kata sandi. Jangan teruskan port ini ke internet.", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

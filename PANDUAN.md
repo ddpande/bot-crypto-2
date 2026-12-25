@@ -41,7 +41,11 @@ Semua catatan ada di folder `bot_state/`.
 
 ## Dashboard
 Jalankan `python dashboard.py` di terminal lain, lalu buka http://localhost:8765. Halaman memperbarui diri tiap 10 detik.
-Dashboard hanya membaca catatan bot dan hanya bisa dibuka dari komputer ini. Untuk testnet: `python dashboard.py --mode testnet`.
+Dashboard hanya membaca catatan bot. Bawaannya hanya bisa dibuka dari komputer ini.
+- Ganti port: `python dashboard.py --port 9000`
+- Buka dari ponsel atau komputer lain di jaringan yang sama: `python dashboard.py --host 0.0.0.0`, lalu buka alamat yang ditampilkan. Tidak ada kata sandi, jadi pakai hanya di jaringan yang Anda percaya dan jangan teruskan port-nya ke internet.
+
+ Untuk testnet: `python dashboard.py --mode testnet`.
 Grafik modal dicatat bot tiap 5 menit selama bot berjalan.
 
 ## Memasang di komputer lain
